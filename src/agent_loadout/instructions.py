@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
-from .manifest import CheckResult, LoadedManifest, ensure_symlink
+from .manifest import BackupManager, CheckResult, LoadedManifest, ensure_symlink
 
 _HEADING_RE = re.compile(r"^##\s+(\d+)\.\s+", re.MULTILINE)
 
 
-def sync_instructions(manifest: LoadedManifest, dry_run: bool = False) -> list[str]:
+def sync_instructions(
+    manifest: LoadedManifest,
+    dry_run: bool = False,
+    backup_manager: BackupManager | None = None,
+) -> list[str]:
     actions: list[str] = []
     for group_key in ("instructions", "rules"):
         entries = manifest.data.get(group_key, [])
@@ -21,6 +24,8 @@ def sync_instructions(manifest: LoadedManifest, dry_run: bool = False) -> list[s
             target = manifest.expand_symlink_target(entry["target"])
             if not source.exists():
                 raise FileNotFoundError(f"Configured {group_key} source missing: {source}")
+            if not dry_run and backup_manager is not None and target.exists() and not target.is_symlink():
+                backup_manager.snapshot(target)
             status = ensure_symlink(source, target, dry_run=dry_run)
             actions.append(f"{group_key}: {target} -> {source} ({status})")
     return actions

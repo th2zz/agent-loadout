@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from typing import Any
 
 from .hooks import check_hooks
 from .instructions import check_instructions
@@ -27,3 +28,13 @@ def run_doctor(manifest: LoadedManifest) -> list[CheckResult]:
     results.extend(check_binaries(manifest))
     results.extend(check_hooks(manifest))
     return results
+
+
+def format_doctor_json(results: list[CheckResult]) -> dict[str, Any]:
+    failed = sum(1 for r in results if not r.passed)
+    return {
+        "passed": failed == 0,
+        "total": len(results),
+        "failed": failed,
+        "checks": [{"name": r.name, "passed": r.passed, "detail": r.detail} for r in results],
+    }

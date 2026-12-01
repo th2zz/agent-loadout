@@ -36,7 +36,7 @@ class McpSyncTests(unittest.TestCase):
         self.assertEqual(list(parsed["mcp_servers"].keys()), ["fff"])
         self.assertEqual(parsed["mcp_servers"]["fff"]["command"], "/bin/fff-mcp")
 
-    def test_sync_and_secret_hygiene_across_all_harnesses(self):
+    def test_sync_and_secret_hygiene_across_all_harnesses_including_cursor_gemini_and_quoted_toml(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = root / "cfg"
@@ -48,6 +48,9 @@ class McpSyncTests(unittest.TestCase):
             opencode_json = root / "opencode.json"
             opencode_json.write_text('{"theme": "dark"}\n', encoding="utf-8")
             ag_json = root / "ag.json"
+            cursor_json = root / "cursor-mcp.json"
+            gemini_json = root / "gemini-settings.json"
+            gemini_json.write_text('{"selectedAuthType": "oauth"}\n', encoding="utf-8")
             ws_mcp = root / "ws-mcp.json"
 
             manifest_data = {
@@ -58,6 +61,8 @@ class McpSyncTests(unittest.TestCase):
                     "claude": {"enabled": True, "config_json": str(claude_json)},
                     "opencode": {"enabled": True, "config_json": str(opencode_json)},
                     "codex": {"enabled": True, "config_toml": str(codex_toml)},
+                    "cursor": {"enabled": True, "mcp_json": str(cursor_json)},
+                    "gemini_cli": {"enabled": True, "settings_json": str(gemini_json)},
                     "claude_workspace": {
                         "enabled": True,
                         "mcp_json": str(ws_mcp),
@@ -66,18 +71,27 @@ class McpSyncTests(unittest.TestCase):
                 },
                 "mcp_servers": {
                     "fff": {"command": "/usr/local/bin/fff-mcp", "args": []},
+                    "com.example.mcp": {"command": "/usr/local/bin/example-mcp", "args": ["--stdio"]},
                     "jev": {
                         "command": "npx",
                         "args": ["-y", "@example/jev-mcp"],
                         "env_vars": ["TEST_LOADOUT_SECRET"],
                     },
-                    "docs": {"url": "https://example.com/mcp", "harnesses": ["codex", "antigravity"]},
+                    "docs": {
+                        "url": "https://example.com/mcp",
+                        "harnesses": ["codex", "antigravity", "cursor", "gemini_cli"],
+                    },
                 },
                 "policy": {"forbidden_secret_env_vars": ["TEST_LOADOUT_SECRET"]},
             }
             (cfg / "manifest.json").write_text(json.dumps(manifest_data), encoding="utf-8")
 
             manifest = load_manifest(cfg)
+            dry_actions, dry_diffs = sync_mcp(manifest, dry_run=True)
+            self.assertTrue(any("would-update" in a for a in dry_actions))
+            self.assertTrue(len(dry_diffs) >= 1)
+            self.assertFalse(ag_json.exists())
+
             sync_mcp(manifest)
 
             old_env = os.environ.get("TEST_LOADOUT_SECRET")
@@ -85,15 +99,23 @@ class McpSyncTests(unittest.TestCase):
             try:
                 checks = check_mcp(manifest)
                 by_name = {c.name: c for c in checks}
-                self.assertTrue(by_name["mcp_parity:antigravity"].passed)
-                self.assertTrue(by_name["mcp_parity:claude"].passed)
-                self.assertTrue(by_name["mcp_parity:opencode"].passed)
-                self.assertTrue(by_name["mcp_parity:codex"].passed)
-                self.assertTrue(by_name["mcp_parity:claude_workspace"].passed)
-                self.assertTrue(by_name["secret_hygiene"].passed)
+                for key in (
+                    "mcp_parity:antigravity",
+                    "mcp_parity:claude",
+                    "mcp_parity:opencode",
+                    "mcp_parity:codex",
+                    "mcp_parity:cursor",
+                    "mcp_parity:gemini_cli",
+                    "mcp_parity:claude_workspace",
+                    "secret_hygiene",
+                ):
+                    self.assertTrue(by_name[key].passed, f"{key}: {by_name[key].detail}")
 
                 self.assertEqual(json.loads(claude_json.read_text())["numStartups"], 3)
                 self.assertEqual(json.loads(opencode_json.read_text())["theme"], "dark")
+                self.assertEqual(json.loads(gemini_json.read_text())["selectedAuthType"], "oauth")
+                parsed_codex = tomllib.loads(codex_toml.read_text(encoding="utf-8"))
+                self.assertIn("com.example.mcp", parsed_codex["mcp_servers"])
 
                 ag_obj = json.loads(ag_json.read_text(encoding="utf-8"))
                 ag_obj["leaked"] = "super-secret-value-12345"

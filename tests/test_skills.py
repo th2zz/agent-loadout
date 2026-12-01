@@ -7,13 +7,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agent_loadout.manifest import load_manifest
-from agent_loadout.skills import check_skills, sync_skills, toggle_pack
+from agent_loadout.skills import check_skills, estimate_skill_frontmatter_tokens, sync_skills, toggle_pack
 
 
-def _make_skill(parent: Path, name: str):
+def _make_skill(parent: Path, name: str, extra_desc: str = "test"):
     d = parent / name
     d.mkdir(parents=True, exist_ok=True)
-    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: test\n---\n", encoding="utf-8")
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {extra_desc}\n---\n", encoding="utf-8")
 
 
 class SkillSyncTests(unittest.TestCase):
@@ -56,6 +56,27 @@ class SkillSyncTests(unittest.TestCase):
             self.assertTrue((proj_skills / "mob-1").is_symlink())
             toggle_pack(loaded, "mobile", enable=False, target_dir=proj_skills)
             self.assertFalse((proj_skills / "mob-1").exists())
+
+    def test_frontmatter_token_budget_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "cfg"
+            t1 = root / "t1"
+            _make_skill(cfg / "skills", "core-a", extra_desc="x" * 200)
+            chars, tokens = estimate_skill_frontmatter_tokens({"core-a": cfg / "skills" / "core-a"})
+            self.assertGreater(chars, 200)
+            self.assertEqual(tokens, chars // 4)
+
+            manifest = {
+                "schema_version": 1,
+                "skills": {"core": ["core-a"], "targets": [str(t1)]},
+                "policy": {"skills_max_tokens": 10},
+            }
+            (cfg / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            loaded = load_manifest(cfg)
+            sync_skills(loaded)
+            by_name = {c.name: c for c in check_skills(loaded)}
+            self.assertFalse(by_name["skill_frontmatter_tokens"].passed)
 
     def test_refuses_to_delete_unrecognized_real_directory(self):
         with tempfile.TemporaryDirectory() as tmp:

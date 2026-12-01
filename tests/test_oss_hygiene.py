@@ -16,6 +16,9 @@ class OssHygieneTests(unittest.TestCase):
             "per" + "ch-project",
             "per" + "ch/",
         ]
+        src_only_forbidden = [
+            "work-" + "check.py",
+        ]
         for env_key in ("TYPESAFE_API_KEY", "GITHUB_PERSONAL_ACCESS_TOKEN", "DEEPSEEK_API_KEY"):
             val = os.environ.get(env_key, "")
             if len(val) >= 8:
@@ -35,9 +38,14 @@ class OssHygieneTests(unittest.TestCase):
             if any(part in SKIP_PARTS for part in fpath.parts) or not fpath.is_file():
                 continue
             text = fpath.read_text(encoding="utf-8", errors="ignore")
+            rel = str(fpath.relative_to(REPO_ROOT))
             for token in forbidden:
                 if token in text:
-                    violations.append(f"{fpath.relative_to(REPO_ROOT)} contains forbidden token '{token[:12]}...'")
+                    violations.append(f"{rel} contains forbidden token '{token[:12]}...'")
+            if rel.startswith("src/"):
+                for token in src_only_forbidden:
+                    if token in text:
+                        violations.append(f"{rel} contains hardcoded external script '{token}'")
 
         self.assertEqual(violations, [], "\n".join(violations))
 

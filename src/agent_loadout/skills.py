@@ -1,12 +1,28 @@
-"""Skill and pack symlinking, parity checking, and pack toggling."""
+"""Skill and pack symlinking, parity checking, frontmatter budget, and pack toggling."""
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 
 from .manifest import CheckResult, LoadedManifest, ensure_symlink
+
+_FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---", re.DOTALL)
+
+
+def estimate_skill_frontmatter_tokens(skill_paths: dict[str, Path]) -> tuple[int, int]:
+    total_chars = 0
+    for skill_dir in skill_paths.values():
+        skill_md = skill_dir / "SKILL.md"
+        if not skill_md.is_file():
+            continue
+        text = skill_md.read_text(encoding="utf-8", errors="replace")
+        match = _FRONTMATTER_RE.match(text)
+        if match:
+            total_chars += len(match.group(1))
+    return total_chars, total_chars // 4
 
 
 def _collect_verified_sources(manifest: LoadedManifest) -> dict[str, Path]:
@@ -183,6 +199,25 @@ def check_skills(manifest: LoadedManifest) -> list[CheckResult]:
     results: list[CheckResult] = []
     core = resolve_active_skills(manifest, packs=None)
     targets = [manifest.expand_symlink_target(t) for t in manifest.data.get("skills", {}).get("targets", [])]
+
+    fm_chars, fm_tokens = estimate_skill_frontmatter_tokens(core)
+    max_tokens = manifest.data.get("policy", {}).get("skills_max_tokens")
+    if max_tokens is not None:
+        results.append(
+            CheckResult(
+                "skill_frontmatter_tokens",
+                fm_tokens <= int(max_tokens),
+                f"~{fm_tokens}/{max_tokens} tokens ({fm_chars} chars across {len(core)} core skills)",
+            )
+        )
+    else:
+        results.append(
+            CheckResult(
+                "skill_frontmatter_tokens",
+                True,
+                f"~{fm_tokens} tokens ({fm_chars} chars across {len(core)} core skills)",
+            )
+        )
 
     target_sets: dict[Path, set[str]] = {}
     for target_dir in targets:

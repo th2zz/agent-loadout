@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "agent-loadout manifest",
+  "type": "object",
+  "required": ["schema_version"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "type": "integer", "const": 1 },
+    "vars": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "instructions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "target"],
+        "additionalProperties": false,
+        "properties": {
+          "source": { "type": "string" },
+          "target": { "type": "string" }
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "target"],
+        "additionalProperties": false,
+        "properties": {
+          "source": { "type": "string" },
+          "target": { "type": "string" }
+        }
+      }
+    },
+    "skills": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "core": { "type": "array", "items": { "type": "string" } },
+        "external": { "type": "object", "additionalProperties": { "type": "string" } },
+        "packs": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "targets": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "harnesses": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "codex": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "config_toml": { "type": "string" },
+            "hooks_json": { "type": "string" },
+            "pre_command_hook": { "type": "boolean" }
+          }
+        },
+        "claude": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "config_json": { "type": "string" },
+            "settings_json": { "type": "string" },
+            "pre_command_hook": { "type": "boolean" }
+          }
+        },
+        "claude_workspace": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "root": { "type": "string" },
+            "mcp_json": { "type": "string" },
+            "mcp_servers": { "type": "array", "items": { "type": "string" } },
+            "settings_json": { "type": "string" },
+            "hooks_fallback_dir": { "type": "string" },
+            "hook_scripts": { "type": "object" }
+          }
+        },
+        "antigravity": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "mcp_config_json": { "type": "string" },
+            "hooks_json": { "type": "string" },
+            "pre_command_hook": { "type": "boolean" }
+          }
+        },
+        "opencode": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "config_json": { "type": "string" }
+          }
+        },
+        "cursor": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "mcp_json": { "type": "string" },
+            "hooks_json": { "type": "string" },
+            "pre_command_hook": { "type": "boolean" }
+          }
+        },
+        "gemini_cli": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "settings_json": { "type": "string" }
+          }
+        }
+      }
+    },
+    "mcp_servers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "command": { "type": "string" },
+          "args": { "type": "array", "items": { "type": "string" } },
+          "url": { "type": "string" },
+          "bearer_token_env_var": { "type": "string" },
+          "env": { "type": "object", "additionalProperties": { "type": "string" } },
+          "env_vars": { "type": "array", "items": { "type": "string" } },
+          "harnesses": { "type": "array", "items": { "type": "string" } },
+          "codex": { "type": "object" }
+        }
+      }
+    },
+    "required_binaries": { "type": "array", "items": { "type": "string" } },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agents_path": { "type": "string" },
+        "agents_max_words": { "type": "integer", "minimum": 1 },
+        "skills_max_tokens": { "type": "integer", "minimum": 1 },
+        "immutable_sections": { "type": "array", "items": { "type": "string" } },
+        "forbidden_secret_env_vars": { "type": "array", "items": { "type": "string" } },
+        "pre_command_policy": { "type": "string" }
+      }
+    }
+  }
+}

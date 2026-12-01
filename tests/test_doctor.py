@@ -1,8 +1,10 @@
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -12,7 +14,7 @@ from agent_loadout.instructions import check_instructions, sync_instructions
 from agent_loadout.manifest import load_manifest
 
 
-class DoctorAndPolicyTests(unittest.TestCase):
+class DoctorAndCliTests(unittest.TestCase):
     def test_agents_policy_catches_duplicate_heading_and_word_overflow(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -40,7 +42,7 @@ class DoctorAndPolicyTests(unittest.TestCase):
             self.assertFalse(checks["agents_md_heading_numbering"].passed)
             self.assertTrue(checks["agents_md_immutable_0"].passed)
 
-    def test_init_sync_and_doctor_end_to_end(self):
+    def test_init_diff_sync_and_doctor_json_end_to_end(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = root / "starter"
@@ -48,19 +50,33 @@ class DoctorAndPolicyTests(unittest.TestCase):
             manifest = json.loads((cfg / "manifest.json").read_text(encoding="utf-8"))
             manifest["vars"]["WORKSPACE"] = str(root / "ws")
             manifest["skills"]["targets"] = [str(root / "t1"), str(root / "t2")]
+            ag_mcp = root / "ag-mcp.json"
             manifest["harnesses"] = {
                 "codex": {"enabled": False},
                 "claude": {"enabled": False},
-                "antigravity": {"enabled": False},
+                "antigravity": {"enabled": True, "mcp_config_json": str(ag_mcp), "pre_command_hook": False},
                 "opencode": {"enabled": False},
             }
+            manifest["mcp_servers"] = {"fff": {"command": "fff-mcp", "args": []}}
             manifest["required_binaries"] = ["python3"]
             (cfg / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
-            self.assertEqual(cli_main(["--config", str(cfg), "sync"]), 0)
+            with patch("sys.stdout", new_callable=io.StringIO) as diff_out:
+                self.assertEqual(cli_main(["--config", str(cfg), "diff"]), 0)
+                self.assertIn("would-update", diff_out.getvalue())
+                self.assertIn("+++ b/", diff_out.getvalue())
+            self.assertFalse(ag_mcp.exists())
+
+            self.assertEqual(cli_main(["--config", str(cfg), "sync", "--no-backup"]), 0)
             results = run_doctor(load_manifest(cfg))
             self.assertTrue(all(r.passed for r in results), results)
-            self.assertEqual(cli_main(["--config", str(cfg), "doctor"]), 0)
+
+            with patch("sys.stdout", new_callable=io.StringIO) as doc_out:
+                self.assertEqual(cli_main(["--config", str(cfg), "doctor", "--json"]), 0)
+                report = json.loads(doc_out.getvalue())
+                self.assertTrue(report["passed"])
+                self.assertEqual(report["failed"], 0)
+                self.assertEqual(report["total"], len(report["checks"]))
 
 
 if __name__ == "__main__":

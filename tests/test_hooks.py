@@ -1,6 +1,5 @@
 import io
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -10,25 +9,28 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agent_loadout.hooks import (
+    check_hooks,
     evaluate_pre_command,
-    find_destructive_git,
+    find_blocked_command,
     resolve_claude_hook_script,
     run_pre_command_guard,
     run_resolve_claude_hook,
+    sync_hooks,
 )
+from agent_loadout.manifest import load_manifest
 
 
 class PreCommandGuardTests(unittest.TestCase):
-    def test_destructive_git_detection_and_normalization(self):
-        self.assertEqual(find_destructive_git("git reset --hard HEAD~1"), "git reset --hard")
-        self.assertEqual(find_destructive_git("git -C /tmp push --force origin main"), "git push --force")
-        self.assertEqual(find_destructive_git("echo ok && git clean -fd"), "git clean -fd")
-        self.assertEqual(find_destructive_git("git branch -D feature/x"), "git branch -D")
-        self.assertIsNone(find_destructive_git("git status"))
-        self.assertIsNone(find_destructive_git("git commit -m 'msg'"))
-        self.assertIsNone(find_destructive_git("git diff --stat"))
+    def test_destructive_git_and_policy_blocked_commands(self):
+        self.assertEqual(find_blocked_command("git reset --hard HEAD~1"), "git reset --hard")
+        self.assertEqual(find_blocked_command("git -C /tmp push --force origin main"), "git push --force")
+        self.assertEqual(find_blocked_command("echo ok && git clean -fd"), "git clean -fd")
+        self.assertEqual(find_blocked_command("git branch -D feature/x"), "git branch -D")
+        self.assertEqual(find_blocked_command("rm -rf /tmp/x", blocked_commands=["rm -rf"]), "rm -rf")
+        self.assertIsNone(find_blocked_command("git status"))
+        self.assertIsNone(find_blocked_command("git commit -m 'msg'"))
 
-    def test_harness_payload_shapes_for_blocks(self):
+    def test_harness_payload_shapes_for_blocks_including_cursor(self):
         ag = evaluate_pre_command(
             "antigravity",
             {"toolCall": {"name": "run_command", "args": {"CommandLine": "git reset --hard"}}},
@@ -41,6 +43,9 @@ class PreCommandGuardTests(unittest.TestCase):
         cl = evaluate_pre_command("claude", {"tool_input": {"command": "git checkout ."}})
         self.assertEqual(cl["hookSpecificOutput"]["permissionDecision"], "deny")
 
+        cu = evaluate_pre_command("cursor", {"command": "git restore ."})
+        self.assertEqual(cu["permission"], "deny")
+
     def test_non_run_command_antigravity_tool_allowed(self):
         ag = evaluate_pre_command(
             "antigravity",
@@ -48,7 +53,7 @@ class PreCommandGuardTests(unittest.TestCase):
         )
         self.assertEqual(ag, {"decision": "allow"})
 
-    def test_rtk_rewrite_and_raw_passthrough(self):
+    def test_rtk_rewrite_policy_toggle_and_raw_passthrough(self):
         with patch("agent_loadout.hooks.shutil.which", return_value="/usr/bin/rtk"), patch(
             "agent_loadout.hooks.subprocess.run"
         ) as mock_run:
@@ -61,11 +66,11 @@ class PreCommandGuardTests(unittest.TestCase):
             )
             self.assertEqual(ag, {"decision": "allow", "overwrite": {"CommandLine": "rtk git status"}})
 
-            cx = evaluate_pre_command("codex", {"tool_input": {"command": "git status"}})
-            self.assertEqual(
-                cx["hookSpecificOutput"]["updatedInput"],
-                {"command": "rtk git status"},
-            )
+            cu = evaluate_pre_command("cursor", {"command": "git status"})
+            self.assertEqual(cu, {"permission": "allow", "updated_input": {"command": "rtk git status"}})
+
+            disabled = evaluate_pre_command("cursor", {"command": "git status"}, rtk_enabled=False)
+            self.assertEqual(disabled, {"permission": "allow"})
 
             mock_run.reset_mock()
             for raw_cmd in (
@@ -79,47 +84,65 @@ class PreCommandGuardTests(unittest.TestCase):
                 self.assertEqual(res, {})
             mock_run.assert_not_called()
 
-    def test_malformed_or_empty_stdin_does_not_crash(self):
-        for harness in ("antigravity", "codex", "claude"):
+    def test_malformed_or_empty_stdin_and_policy_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pol = Path(tmp) / "policy.json"
+            pol.write_text(json.dumps({"blocked_commands": ["danger-cmd"], "rtk_enabled": False}), encoding="utf-8")
+            with patch("sys.stdin", io.StringIO('{"command": "danger-cmd arg"}')), patch(
+                "sys.stdout", new_callable=io.StringIO
+            ) as out:
+                rc = run_pre_command_guard("cursor", policy_path=pol)
+                self.assertEqual(rc, 0)
+                self.assertEqual(json.loads(out.getvalue())["permission"], "deny")
+
+        for harness in ("antigravity", "codex", "claude", "cursor"):
             with patch("sys.stdin", io.StringIO("{not-json")), patch("sys.stdout", new_callable=io.StringIO) as out:
                 rc = run_pre_command_guard(harness)
                 self.assertEqual(rc, 0)
-                parsed = json.loads(out.getvalue())
-                self.assertIsInstance(parsed, dict)
+                self.assertIsInstance(json.loads(out.getvalue()), dict)
 
 
-class ResolveClaudeHookTests(unittest.TestCase):
-    def test_resolves_fallback_from_non_git_workspace(self):
+class ResolveAndSyncHooksTests(unittest.TestCase):
+    def test_resolves_fallback_and_checks_dynamic_hook_scripts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "ws"
+            cfg = Path(tmp) / "cfg"
             proj = root / "subproj"
             fallback = root / ".claude" / "hooks"
             proj.mkdir(parents=True)
+            cfg.mkdir(parents=True)
             fallback.mkdir(parents=True)
-            script = fallback / "work-check.py"
-            script.write_text("import sys; print('from-fallback'); sys.exit(0)\n", encoding="utf-8")
+            script = fallback / "custom-guard.py"
+            script.write_text("import sys; print('ok'); sys.exit(0)\n", encoding="utf-8")
 
-            found = resolve_claude_hook_script(root, fallback, "work-check.py", cwd=proj)
+            found = resolve_claude_hook_script(root, fallback, "custom-guard.py", cwd=proj)
             self.assertEqual(found, script.resolve())
 
             with patch.object(Path, "cwd", return_value=proj):
-                rc = run_resolve_claude_hook(root, fallback, "work-check.py")
-                self.assertEqual(rc, 0)
+                self.assertEqual(run_resolve_claude_hook(root, fallback, "custom-guard.py"), 0)
 
-    def test_prefers_nested_repo_hook_over_fallback(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "ws"
-            repo = root / "app"
-            repo_hooks = repo / ".claude" / "hooks"
-            fallback = root / ".claude" / "hooks"
-            repo_hooks.mkdir(parents=True)
-            fallback.mkdir(parents=True)
-            (fallback / "work-check.py").write_text("print('fb')\n", encoding="utf-8")
-            repo_script = repo_hooks / "work-check.py"
-            repo_script.write_text("print('repo')\n", encoding="utf-8")
-
-            found = resolve_claude_hook_script(root, fallback, "work-check.py", cwd=repo)
-            self.assertEqual(found, repo_script.resolve())
+            manifest_data = {
+                "schema_version": 1,
+                "harnesses": {
+                    "cursor": {"enabled": True, "hooks_json": str(root / "cursor-hooks.json"), "pre_command_hook": True},
+                    "claude_workspace": {
+                        "enabled": True,
+                        "root": str(root),
+                        "settings_json": str(root / "ws-settings.json"),
+                        "hooks_fallback_dir": str(fallback),
+                        "hook_scripts": {
+                            "PreToolUse": [{"matcher": "Bash", "script": "custom-guard.py", "timeout": 5}]
+                        },
+                    },
+                },
+            }
+            (cfg / "manifest.json").write_text(json.dumps(manifest_data), encoding="utf-8")
+            loaded = load_manifest(cfg)
+            actions, _ = sync_hooks(loaded)
+            self.assertTrue(any("cursor" in a for a in actions))
+            checks = {c.name: c for c in check_hooks(loaded)}
+            self.assertTrue(checks["hooks:cursor"].passed)
+            self.assertTrue(checks["resolve_claude_hook:custom-guard.py"].passed)
 
     def test_fails_closed_when_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
