@@ -43,7 +43,10 @@ class ManifestTests(unittest.TestCase):
             os.environ["AGENT_LOADOUT_VAR_WORKSPACE"] = str(Path(tmp) / "custom-ws")
             try:
                 loaded = load_manifest(cfg)
-                self.assertEqual(loaded.expand_str("${WORKSPACE}/app"), str((Path(tmp) / "custom-ws" / "app").resolve()))
+                expected_logical = os.path.abspath(str(Path(tmp) / "custom-ws" / "app"))
+                expected_resolved = (Path(tmp) / "custom-ws" / "app").resolve(strict=False)
+                self.assertEqual(loaded.expand_str("${WORKSPACE}/app"), expected_logical)
+                self.assertEqual(loaded.expand_path("${WORKSPACE}/app"), expected_resolved)
             finally:
                 if old is None:
                     os.environ.pop("AGENT_LOADOUT_VAR_WORKSPACE", None)
