@@ -12,7 +12,7 @@ Thank you for helping maintain `agent-loadout`.
 ## Local Development Setup
 
 ```bash
-git clone https://github.com/<owner>/agent-loadout.git
+git clone https://github.com/th2zz/agent-loadout.git
 cd agent-loadout
 uv tool install --editable .
 ```

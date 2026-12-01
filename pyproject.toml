@@ -36,6 +36,11 @@ classifiers = [
 ]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/th2zz/agent-loadout"
+Repository = "https://github.com/th2zz/agent-loadout"
+Issues = "https://github.com/th2zz/agent-loadout/issues"
+
 [project.scripts]
 agent-loadout = "agent_loadout.cli:main"
 
