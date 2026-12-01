@@ -1,0 +1,10 @@
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "unittest"
+name = "agent-loadout unit tests"
+entry = "python3 -m unittest discover -s tests -v"
+language = "system"
+pass_filenames = false
+always_run = true

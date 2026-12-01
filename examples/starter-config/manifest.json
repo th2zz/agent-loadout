@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "vars": {
+    "WORKSPACE": "~/workspace"
+  },
+  "instructions": [
+    {
+      "source": "${CONFIG_DIR}/instructions/AGENTS.md",
+      "target": "${WORKSPACE}/AGENTS.md"
+    },
+    {
+      "source": "${CONFIG_DIR}/instructions/CLAUDE.md",
+      "target": "${WORKSPACE}/CLAUDE.md"
+    }
+  ],
+  "rules": [],
+  "skills": {
+    "core": [],
+    "external": {},
+    "packs": {},
+    "targets": [
+      "${WORKSPACE}/.agents/skills",
+      "~/.agents/skills",
+      "~/.codex/skills",
+      "~/.claude/skills",
+      "~/.gemini/config/skills"
+    ]
+  },
+  "harnesses": {
+    "codex": {
+      "enabled": true,
+      "config_toml": "~/.codex/config.toml",
+      "hooks_json": "~/.codex/hooks.json",
+      "pre_command_hook": true
+    },
+    "claude": {
+      "enabled": true,
+      "config_json": "~/.claude.json",
+      "settings_json": "~/.claude/settings.json",
+      "pre_command_hook": true
+    },
+    "antigravity": {
+      "enabled": true,
+      "mcp_config_json": "~/.gemini/config/mcp_config.json",
+      "hooks_json": "~/.gemini/config/hooks.json",
+      "pre_command_hook": true
+    },
+    "opencode": {
+      "enabled": false,
+      "config_json": "~/.config/opencode/opencode.json"
+    }
+  },
+  "mcp_servers": {},
+  "required_binaries": [
+    "agent-loadout",
+    "python3"
+  ],
+  "policy": {
+    "agents_path": "${CONFIG_DIR}/instructions/AGENTS.md",
+    "agents_max_words": 400,
+    "immutable_sections": [],
+    "forbidden_secret_env_vars": []
+  }
+}

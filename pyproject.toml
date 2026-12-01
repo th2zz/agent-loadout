@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-loadout"
+version = "0.1.0"
+description = "Declarative multi-harness sync, doctor, skill-pack, and hook runtime for coding agents."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+agent-loadout = "agent_loadout.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
